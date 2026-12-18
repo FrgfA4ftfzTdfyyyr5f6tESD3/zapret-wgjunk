@@ -11,10 +11,15 @@
 --   Phase 3 [TRAIL]:     Dual return-path shield at t+total_window+60ms & +180ms
 -- =============================================================================
 
-local function build_cover_dis(template_dis, spec, seq, jmin, jmax)
+local function build_cover_dis(template_dis, spec, seq, jmin, jmax, sess)
 	local dummy_dis = deepcopy(template_dis)
-	local cur_size = (jmin == jmax) and jmin or math.random(jmin, jmax)
-	dummy_dis.payload = spec.build(cur_size, seq)
+	local cur_size
+	if spec.get_size then
+		cur_size = spec.get_size(seq, jmin, jmax, sess)
+	else
+		cur_size = (jmin == jmax) and jmin or math.random(jmin, jmax)
+	end
+	dummy_dis.payload = spec.build(cur_size, seq, sess)
 	dummy_dis.udp.uh_ulen = (UDP_BASE_LEN or 8) + #dummy_dis.payload
 	if dummy_dis.ip then
 		dummy_dis.ip.ip_id = math.random(1, 0xFFFF)
@@ -23,11 +28,15 @@ local function build_cover_dis(template_dis, spec, seq, jmin, jmax)
 end
 
 function on_lead_timer(name, data)
-	local dummy_dis = build_cover_dis(data.dummy_dis, data.spec, data.seq, data.jmin, data.jmax)
+	local dummy_dis = build_cover_dis(data.dummy_dis, data.spec, data.seq, data.jmin, data.jmax, data.sess)
 	rawsend_dissect(dummy_dis)
 	local cur_t = math.floor((clock_getfloattime() - data.start_time) * 1000)
-	print(string.format("    [LEAD-IN %d/%d (I2: TIMESTAMP)] -> Size: %4d B   [SENT at t+%dms]",
-		data.seq, data.jc, #dummy_dis.payload, cur_t))
+	local phase_lbl = "I2: TIMESTAMP"
+	if (data.hs_jc or 0) > 0 then
+		phase_lbl = (data.seq <= data.hs_jc) and "I2: HANDSHAKE" or "I2: DATA-PLANE"
+	end
+	print(string.format("    [LEAD-IN %d/%d (%s)] -> Size: %4d B   [SENT at t+%dms]",
+		data.seq, data.jc, phase_lbl, #dummy_dis.payload, cur_t))
 end
 
 function on_hs_timer(name, data)
@@ -45,7 +54,7 @@ function on_frag_timer(name, data)
 end
 
 function on_trail_timer(name, data)
-	local dummy_dis = build_cover_dis(data.dummy_dis, data.spec, data.seq, data.jmin, data.jmax)
+	local dummy_dis = build_cover_dis(data.dummy_dis, data.spec, data.seq, data.jmin, data.jmax, data.sess)
 	rawsend_dissect(dummy_dis)
 
 	local cur_t = math.floor((clock_getfloattime() - data.start_time) * 1000)
@@ -67,11 +76,27 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 	local dis = desync.dis
 	opts = opts or {}
 
-	-- Resolve lead-in packet count
-	local jc_min = opts.jc_min or tonumber(desync.arg.jc_min) or spec.c_min or 4
-	local jc_max = opts.jc_max or tonumber(desync.arg.jc_max) or spec.c_max or 8
-	if jc_min > jc_max then jc_min, jc_max = jc_max, jc_min end
-	local jc = (not opts.jc_min and desync.arg.jc) and tonumber(desync.arg.jc) or math.random(jc_min, jc_max)
+	-- Resolve lead-in packet count:
+	--   Hybrid RFC protocols: fixed_handshake_jc (locked) + AI-controlled data_jc (1..5)
+	--   Legacy protocols:     jc_min..jc_max
+	local hs_jc = spec.fixed_handshake_jc or 0
+	local jc
+	if hs_jc > 0 then
+		local d_min = tonumber(opts.data_jc_min) or spec.data_jc_min or 1
+		local d_max = tonumber(opts.data_jc_max) or spec.data_jc_max or 5
+		if d_min > d_max then d_min, d_max = d_max, d_min end
+		d_min = math.max(1, math.min(5, d_min))
+		d_max = math.max(d_min, math.min(5, d_max))
+		local data_jc = tonumber(desync.arg.data_jc) or math.random(d_min, d_max)
+		jc = hs_jc + data_jc
+	elseif spec.fixed_jc then
+		jc = spec.fixed_jc
+	else
+		local jc_min = opts.jc_min or tonumber(desync.arg.jc_min) or spec.c_min or 4
+		local jc_max = opts.jc_max or tonumber(desync.arg.jc_max) or spec.c_max or 8
+		if jc_min > jc_max then jc_min, jc_max = jc_max, jc_min end
+		jc = (not opts.jc_min and desync.arg.jc) and tonumber(desync.arg.jc) or math.random(jc_min, jc_max)
+	end
 
 	-- Resolve payload size range with optional AI size_bias scaling (clamped safely to [32, 1380])
 	local size_bias = tonumber(opts.size_bias) or 1.0
@@ -96,9 +121,10 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 	dummy_template.payload = ""
 	local sport = dis.udp.uh_sport or 0
 	local tag = math.random(10000, 99999)
+	local sess = spec.new_session and spec.new_session(dis) or nil
 
 	-- Phase 1a: Send LEAD-IN 1/jc (I1: Signature) immediately at t=0
-	local first_dis = build_cover_dis(dummy_template, spec, 1, jmin, jmax)
+	local first_dis = build_cover_dis(dummy_template, spec, 1, jmin, jmax, sess)
 	rawsend_dissect(first_dis)
 	local t1 = math.floor((clock_getfloattime() - start_time) * 1000)
 	print(string.format("    [LEAD-IN 1/%d (I1: SIGNATURE)] -> Size: %4d B   [SENT at t+%dms]",
@@ -112,9 +138,11 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 			spec       = spec,
 			seq        = i,
 			jc         = jc,
+			hs_jc      = hs_jc,
 			start_time = start_time,
 			jmin       = jmin,
-			jmax       = jmax
+			jmax       = jmax,
+			sess       = sess
 		})
 	end
 
@@ -133,7 +161,8 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 		start_time = start_time,
 		trail_num  = 1,
 		jmin       = jmin,
-		jmax       = jmax
+		jmax       = jmax,
+		sess       = sess
 	})
 	timer_set(string.format("trail2_%d_%d", sport, tag), on_trail_timer, total_window + trail2_off, true, {
 		dummy_dis  = dummy_template,
@@ -142,7 +171,8 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 		start_time = start_time,
 		trail_num  = 2,
 		jmin       = jmin,
-		jmax       = jmax
+		jmax       = jmax,
+		sess       = sess
 	})
 
 	-- Drop original packet (scheduled via timer_set); packet loop returns immediately

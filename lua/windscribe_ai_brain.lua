@@ -9,7 +9,7 @@
 --   2. External Network & Adaptive Evasion Brain:
 --      - Welford Online Baseline (mean, variance, stddev of Lock RTT)
 --      - Joint Discounted UCB1 (gamma=0.90) + Circadian Buckets + 15% Hysteresis
---        across BOTH Protocol Masks (17 RFC specs) AND Evasion Tactics:
+--        across BOTH Protocol Masks (18 RFC specs) AND Evasion Tactics:
 --        (`balanced`, `blitz_fast`, `heavy_shield`, `micro_stealth`)
 --      - Per-Port & Subnet (/24) Affinity Memory
 --      - 200-Event Circular Ring Buffer + Root Cause Analysis (AI RCA)
@@ -31,7 +31,7 @@ local REPORT_PATH     = BASE_DIR .. "/windscribe_ai_report.json"
 local SESSION_LOG     = BASE_DIR .. "/windscribe_session.log"
 
 -- Escalation pool appended when consecutive failures >= 2
-local ESCALATION_POOL = { "discord", "zoom", "turn", "riot", "sdr" }
+local ESCALATION_POOL = { "vowifi", "turn", "discord", "zoom", "riot", "sdr" }
 
 -- Evading Tactics (Jointly optimized alongside Protocol Masks)
 local TACTICS = {
@@ -502,8 +502,14 @@ local function maybe_evolve_or_rollback(proto, mask_key, won, rtt_ms, used_tacti
 				string.format("tac=%s,jc=%d..%d,pace=%d..%d,scale=%.2f",
 					tostring(candidate.tactic), candidate.jc_min, candidate.jc_max,
 					candidate.pace_min, candidate.pace_max, candidate.size_bias or 1.0))
-			print(string.format("  [AI EVOLUTION] %s mutated -> tactic=%s jc=%d..%d pace=%d..%dms scale=%.2fx (Contract OK)",
-				proto, tostring(candidate.tactic), candidate.jc_min, candidate.jc_max,
+			local tname = tostring(candidate.tactic)
+			local d_min, d_max = 2, 4
+			if tname == "blitz_fast" then d_min, d_max = 1, 2
+			elseif tname == "heavy_shield" then d_min, d_max = 3, 5
+			elseif tname == "micro_stealth" then d_min, d_max = 1, 3
+			end
+			print(string.format("  [AI EVOLUTION] %s mutated -> tactic=%s data_jc=%d..%d jc=%d..%d pace=%d..%dms scale=%.2fx (Contract OK)",
+				proto, tname, d_min, d_max, candidate.jc_min, candidate.jc_max,
 				candidate.pace_min, candidate.pace_max, candidate.size_bias or 1.0))
 		end
 	end
@@ -804,11 +810,21 @@ function ai_brain_get_envelope_opts(proto, fallback_opts, flow_key)
 	local cand = (consec >= 2 or chosen_tactic ~= pol.tactic)
 		and build_tactic_candidate(proto, pol, chosen_tactic) or pol
 
+	-- Map AI tactic/policy onto [1..5] data-plane packets for hybrid RFC protocols
+	local tname = cand.tactic or "balanced"
+	local d_min, d_max = 2, 4
+	if tname == "blitz_fast" then d_min, d_max = 1, 2
+	elseif tname == "heavy_shield" then d_min, d_max = 3, 5
+	elseif tname == "micro_stealth" then d_min, d_max = 1, 3
+	end
+
 	local opts = {
-		tactic    = cand.tactic or "balanced",
-		jc_min    = cand.jc_min or (fallback_opts and fallback_opts.jc_min) or 4,
-		jc_max    = cand.jc_max or (fallback_opts and fallback_opts.jc_max) or 8,
-		pace_min  = cand.pace_min or (fallback_opts and fallback_opts.pace_min) or 1500,
+		tactic      = tname,
+		jc_min      = cand.jc_min or (fallback_opts and fallback_opts.jc_min) or 4,
+		jc_max      = cand.jc_max or (fallback_opts and fallback_opts.jc_max) or 8,
+		data_jc_min = d_min,
+		data_jc_max = d_max,
+		pace_min    = cand.pace_min or (fallback_opts and fallback_opts.pace_min) or 1500,
 		pace_max  = cand.pace_max or (fallback_opts and fallback_opts.pace_max) or 2500,
 		size_bias = cand.size_bias or 1.0,
 		trail1_ms = cand.trail1_ms or (fallback_opts and fallback_opts.trail1_ms) or 80,

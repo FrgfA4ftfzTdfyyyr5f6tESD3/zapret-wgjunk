@@ -47,14 +47,25 @@ Per the WireGuard specification (*"allow initiator and responder to swap roles"*
 
 ---
 
-## 🌟 Operational Modes [0..17]
+## 🚀 What's New: Hybrid Stateful Mimicry & VoWiFi (`[18]`)
+
+This release upgrades the 4 flagship DPI-bypass protocols (`STUN`, `TURN`, `WebRTC`, and the newly added `[18] VoWiFi / 3GPP SWu`) from static headers to a **source-verified Hybrid Handshake + Data-Plane Architecture**:
+
+* **Immutable Handshake (`fixed_handshake_jc`)**: The exact signaling/handshake sequence, TLV attribute order, and byte lengths are strictly locked to real-world reference implementations (`STUN=2`, `TURN=4`, `WebRTC=2`, `VoWiFi=3`). The AI Brain never alters handshake packets.
+* **AI-Controlled Data-Plane (`data_jc = 1..5`)**: Immediately after the handshake and *before* the real `148 B` WireGuard handshake, the engine transitions into the protocol's authentic data-plane (`BindingIndication` / `ChannelData` / `SRTP` / `ESP`). The AI Brain dynamically scales `data_jc` by tactic (`blitz_fast`, `micro_stealth`, `balanced`, `heavy_shield`) to prevent static packet-count fingerprinting.
+* **Seamless `TRAIL 1/2` & `TRAIL 2/2` Continuation**: Post-handshake return-path shield packets continue the exact same data-plane session with strictly monotonic counters (`seq`, `timestamp`, `SPI`, `SSRC`, `ChannelNumber`) and zero resets.
+* **Pure-Lua Crypto (`lua/mimic_crypto.lua`)**: Implements RFC 5389 `CRC-32 IEEE` (`FINGERPRINT`) and RFC 2104 `HMAC-SHA1` (`MESSAGE-INTEGRITY`) natively in LuaJIT.
+
+---
+
+## 🌟 Operational Modes [0..18]
 
 ```
 =========================================================================
       WireGuard DPI Bypass - Protocol Mimicry + Cover Envelope
 =========================================================================
   [0]  AUTO (Auto-rotate across 6 Golden Protocols) [RECOMMENDED]
-  [1]  Classic Random Junk (AmneziaWG)
+  [1]  Classic Random Junk (AmneziaWG)     [18] VoWiFi (3GPP SWu/IKEv2)
   -----------------------------------------------------------------------
   [2]  QUIC v1 / HTTP/3 (Short 0x43)      [10] STUN / ICE (WebRTC NAT)
   [3]  QUIC v2 / RFC 9369                 [11] TURN ChannelData
@@ -75,7 +86,11 @@ Per the WireGuard specification (*"allow initiator and responder to swap roles"*
   5. `IPsec NAT-T ESP` (Enterprise UDP Encapsulated Tunnel)
   6. `STUN / ICE Media` (NAT Traversal Binding Request)
 * **`[1] Classic Random Junk`:** AmneziaWG noise burst inside the Dual-Phase Envelope.
-* **`[2..17] Extended Protocols`:** Direct selection of specific protocols.
+* **`[2..18] Extended & Stateful RFC Protocols`:** Direct selection of specific protocols, including **4 full stateful handshake mimicry modules** (`fixed_jc = 3` deterministic Lead-In + Dual Trail):
+  * **`[4] WebRTC` (`lua/mimic_webrtc.lua`):** `ICE STUN Binding` (with `PRIORITY`, `ICE-CONTROLLING`, `USE-CANDIDATE`, `MESSAGE-INTEGRITY`, `FINGERPRINT`) ➔ Browser-sized `DTLS 1.2 ClientHello` (12 ECDHE suites, `use_srtp`, RFC 7685 padding) ➔ Variable `SRTP` media stream (`SSRC`, monotonic `Seq` & `Timestamp`).
+  * **`[10] STUN` (`lua/mimic_stun.lua`):** RFC 5389 `Binding Request` sequence with `SOFTWARE`, `USERNAME`, `PRIORITY`, `HMAC-SHA1` (`MESSAGE-INTEGRITY`), and `CRC-32 IEEE` (`FINGERPRINT`).
+  * **`[11] TURN` (`lua/mimic_turn.lua`):** Full RFC 5766 lifecycle: Unauthenticated `Allocate` ➔ Authenticated `Allocate` (`USERNAME`/`REALM`/`NONCE`/`MESSAGE-INTEGRITY`) ➔ `CreatePermission` ➔ `ChannelBind` (`0x4000..0x7FFF`) ➔ `ChannelData` media stream.
+  * **`[18] VoWiFi` (`lua/mimic_vowifi.lua`):** 3GPP SWu `IKE_SA_INIT` (valid DH Group 14 `KE < p`, SHA-1 `NAT-D` hashes, `FRAG`, `SIG_HASH`, `Non-ESP Marker` on non-500 ports) ➔ RFC 7383 `IKE_AUTH` (`SKF 0x35` fragments 1/2 & 2/2) ➔ UDP-encapsulated `ESP` (`RFC 3948 / 4303`).
 
 ---
 
@@ -83,7 +98,7 @@ Per the WireGuard specification (*"allow initiator and responder to swap roles"*
 
 ### WireGuard (`preset2_wireguard_junk.cmd`)
 1. Inside **`zapret-winws/`**, right-click **`preset2_wireguard_junk.cmd`** and select **Run as Administrator**.
-2. Choose **`0` (AUTO)** to auto-rotate cleanly across 6 Tier-1 protocols, or pick any specific profile **`[1..17]`**.
+2. Choose **`0` (AUTO)** to auto-rotate cleanly across 6 Tier-1 protocols, or pick any specific profile **`[1..18]`**.
 3. Choose whether to activate **`Beta Reverse-Handshake (Rekey Swap)`** (`y` or `N`):
    * **`N` (Default):** Runs the proven `Zero-NAT` + `Session Lock` core.
    * **`y` (Beta):** Activates `wg_reverse_rekey.lua` (`220s` suppression window + `DEEP_SLEEP` passive audit).
@@ -91,13 +106,13 @@ Per the WireGuard specification (*"allow initiator and responder to swap roles"*
 
 ### OpenVPN UDP (`preset2_openvpn_junk.cmd`)
 1. Inside **`zapret-winws/`**, right-click **`preset2_openvpn_junk.cmd`** and select **Run as Administrator**.
-2. Choose **`0` (AUTO)** or any specific protocol **`[1..17]`**.
+2. Choose **`0` (AUTO)** or any specific protocol **`[1..18]`**.
 3. Supports **all UDP ports** (`1194`, `54783`, `443`, etc.) and all OpenVPN UDP modes (`Plain 14B`, `tls-auth SHA1 42B / SHA256 54B / SHA512 86B`, `tls-crypt 54B`, `tls-crypt-v2 0x50`) with `Zero-NAT`, `Cooldown (<3s)` retry protection, and `Session Lock` on server `0x40`/`0x58` response.
 4. Start your OpenVPN UDP or Windscribe (OpenVPN UDP with `Protocol Tweaks: Disabled`) connection.
 
 ### IKEv2 Dual-Port (`preset2_ikev2_junk.cmd`)
 1. Inside **`zapret-winws/`**, right-click **`preset2_ikev2_junk.cmd`** and select **Run as Administrator**.
-2. Choose **`0` (AUTO)** or any specific protocol **`[1..17]`**.
+2. Choose **`0` (AUTO)** or any specific protocol **`[1..18]`**.
 3. Protects both **`UDP 500`** (`IKE_SA_INIT` with `<1s` fast envelope) and **`UDP 4500`** (`IKE_AUTH` NAT-T with `1.3..1.85s` envelope and RFC 7383 `SKF 0x35` fragment pass-through), while leaving Raw **`IPsec ESP (Protocol 50)`** untouched in kernel.
 4. Start your IKEv2 connection.
 
@@ -116,6 +131,10 @@ This module builds upon and integrates with several foundational open-source net
 - **[WinDivert](https://reqrypt.org/windivert.html)** by **basil00**: The high-performance Windows kernel driver enabling real-time packet interception, modification, and injection.
 - **[WireGuard](https://www.wireguard.com/)** by **Jason A. Donenfeld**: The modern, high-speed secure network tunnel protocol and Noise_IK cryptographic framework ("initiator/responder role-swapping" specification).
 - **[AmneziaWG](https://github.com/amnezia-vpn/amnezia-client)**: Pioneer of client-side initiation framing and noise packet obfuscation concepts for UDP tunnels.
+- **[pion/stun](https://github.com/pion/stun)**: Reference Go implementation of RFC 5389 STUN (`FINGERPRINT` CRC-32, `MESSAGE-INTEGRITY` HMAC-SHA1, and attribute wire encoding) used for `mimic_stun.lua` and `mimic_crypto.lua`.
+- **[pion/turn](https://github.com/pion/turn)**: Reference Go implementation of RFC 5766 TURN (`Allocate`, `CreatePermission`, `ChannelBind`, and `ChannelData` framing) used for `mimic_turn.lua`.
+- **[pion/webrtc](https://github.com/pion/webrtc)**: Reference Go implementation of WebRTC (ICE, DTLS 1.2 with `use_srtp`, and SRTP transport sequencing) used for `mimic_webrtc.lua`.
+- **[vowifi-ims](https://github.com/jiang551518/vowifi-ims)** by **jiang551518**: Reference Go 3GPP SWu / VoWiFi IKEv2 & ESP implementation (`core/ike/`) used for `mimic_vowifi.lua`.
 
 ---
 

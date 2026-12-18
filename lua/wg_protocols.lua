@@ -32,6 +32,23 @@ local function u24le(n)
 	return string.char(n % 256, math.floor(n / 256) % 256, 0)
 end
 
+-- Load dedicated RFC protocol mimicry modules
+local function load_mimic_module(name)
+	local ok, mod = pcall(dofile, "lua/" .. name .. ".lua")
+	if ok and mod then return mod end
+	ok, mod = pcall(dofile, name .. ".lua")
+	if ok and mod then return mod end
+	return nil
+end
+
+if not MIMIC_CRYPTO then
+	load_mimic_module("mimic_crypto")
+end
+local MIMIC_WEBRTC = load_mimic_module("mimic_webrtc")
+local MIMIC_STUN   = load_mimic_module("mimic_stun")
+local MIMIC_TURN   = load_mimic_module("mimic_turn")
+local MIMIC_VOWIFI = load_mimic_module("mimic_vowifi")
+
 -- Stateful CPS Chain Body Builder (I1 / I2):
 --   seq == 1 (I1): Authentic Protocol Signature with random entropy
 --   seq >  1 (I2): Dynamic Session packet with 32-bit Big-Endian Unix Timestamp (os.time())
@@ -97,16 +114,7 @@ WG_PROTO_SPECS = {
 			return build_lead_payload(hdr, size, seq)
 		end
 	},
-	webrtc = {
-		name = "WebRTC / SRTP (RTP v2 Dynamic PT=96)",
-		c_min = 4, c_max = 8,
-		s_min = 64, s_max = 220,
-		build = function(size, seq)
-			local ts = (seq * 160) % 4294967296
-			local hdr = "\x80\x60" .. u16be(seq) .. u32be(ts) .. "\x11\x22\x33\x44\x00\x00" .. brandom(6)
-			return build_lead_payload(hdr, size, seq)
-		end
-	},
+	webrtc = MIMIC_WEBRTC,
 	dtls = {
 		name = "DTLS 1.2 (Application Data Record Stream)",
 		c_min = 4, c_max = 8,
@@ -157,27 +165,8 @@ WG_PROTO_SPECS = {
 			return build_lead_payload(hdr, size, seq)
 		end
 	},
-	stun = {
-		name = "STUN / ICE Media (WebRTC NAT Traversal)",
-		c_min = 4, c_max = 8,
-		s_min = 48, s_max = 120,
-		build = function(size, seq)
-			local msg_len = math.max(0, math.floor((size - 20) / 4) * 4)
-			local hdr = "\x00\x01" .. u16be(msg_len) .. "\x21\x12\xA4\x42" .. brandom(12)
-			local target_size = 20 + msg_len
-			return build_lead_payload(hdr, target_size, seq)
-		end
-	},
-	turn = {
-		name = "TURN ChannelData (Relayed Media Stream)",
-		c_min = 4, c_max = 8,
-		s_min = 48, s_max = 100,
-		build = function(size, seq)
-			local data_len = math.max(0, size - 4)
-			local hdr = "\x40\x00" .. u16be(data_len) .. "\x00\x00\x00\x00" .. brandom(12)
-			return build_lead_payload(hdr, size, seq)
-		end
-	},
+	stun = MIMIC_STUN,
+	turn = MIMIC_TURN,
 	steam = {
 		name = "Steam / Valve Source (CS:GO / Dota 2)",
 		c_min = 4, c_max = 8,
@@ -233,7 +222,8 @@ WG_PROTO_SPECS = {
 			local hdr = "\x80\x78" .. u16be(seq) .. u32be(ts) .. "\xDE\xAD\xBE\xEF\x00\x00" .. brandom(6)
 			return build_lead_payload(hdr, size, seq)
 		end
-	}
+	},
+	vowifi = MIMIC_VOWIFI
 }
 
 -- Tier-1 Golden Protocols for AUTO mode (highest success rate on strict networks)
@@ -246,13 +236,13 @@ TIER1_PROTO_LIST = {
 	"stun"      -- [10] STUN / ICE Media NAT Traversal
 }
 
--- List of all 17 selectable profiles [1..17]
+-- List of all 18 selectable profiles [1..18]
 PROTOCOL_LIST = {
 	"junk", "quic_v1", "quic_v2", "webrtc", "dtls", "dns", "esp", "utp",
-	"raknet", "stun", "turn", "steam", "sdr", "riot", "zoom", "rdp", "discord"
+	"raknet", "stun", "turn", "steam", "sdr", "riot", "zoom", "rdp", "discord", "vowifi"
 }
 
--- Numeric ID mapping for CMD menu [0..17]
+-- Numeric ID mapping for CMD menu [0..18]
 NUM_TO_PROTO = {
 	["0"]  = "auto",
 	["1"]  = "junk",
@@ -271,5 +261,6 @@ NUM_TO_PROTO = {
 	["14"] = "riot",
 	["15"] = "zoom",
 	["16"] = "rdp",
-	["17"] = "discord"
+	["17"] = "discord",
+	["18"] = "vowifi"
 }

@@ -15,7 +15,7 @@ echo =========================================================================
 echo       All-in-One UDP DPI Bypass (IKEv2 + WireGuard + OpenVPN UDP)
 echo =========================================================================
 echo   [0]  AUTO (Auto-rotate across 6 Golden Protocols) [RECOMMENDED]
-echo   [1]  Classic Random Junk (AmneziaWG)
+echo   [1]  Classic Random Junk (AmneziaWG)     [18] VoWiFi (3GPP SWu/IKEv2)
 echo   -----------------------------------------------------------------------
 echo   [2]  QUIC v1 / HTTP/3 (Short 0x43)      [10] STUN / ICE (WebRTC NAT)
 echo   [3]  QUIC v2 / RFC 9369                 [11] TURN ChannelData
@@ -33,7 +33,7 @@ echo     * OpenVPN UDP : All ports (0x38/0x50) + Cooldown (^<3s) + Session Lock 
 echo     * Auto-Detect : Switch freely in Windscribe without restarting winws2
 echo =========================================================================
 set "WGJUNK_MODE=0"
-set /p "WGJUNK_MODE=Select mode [0-17] (Default: 0 - AUTO): "
+set /p "WGJUNK_MODE=Select mode [0-18] (Default: 0 - AUTO): "
 if "%WGJUNK_MODE%"=="" set "WGJUNK_MODE=0"
 
 :START_DIRECT

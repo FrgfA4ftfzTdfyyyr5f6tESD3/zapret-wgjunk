@@ -15,7 +15,7 @@ echo =========================================================================
 echo       IKEv2 NAT-T (UDP 4500) DPI Bypass - Protocol Mimicry + Envelope
 echo =========================================================================
 echo   [0]  AUTO (Auto-rotate across 6 Golden Protocols) [RECOMMENDED]
-echo   [1]  Classic Random Junk (AmneziaWG)
+echo   [1]  Classic Random Junk (AmneziaWG)     [18] VoWiFi (3GPP SWu/IKEv2)
 echo   -----------------------------------------------------------------------
 echo   [2]  QUIC v1 / HTTP/3 (Short 0x43)      [10] STUN / ICE (WebRTC NAT)
 echo   [3]  QUIC v2 / RFC 9369                 [11] TURN ChannelData
@@ -33,7 +33,7 @@ echo     * Frag Safe   : SKF (0x35) fragments 2..N pass immediately (no drops)
 echo     * Session Lock: Disengages 100%% on server UDP 500 / 4500 response
 echo =========================================================================
 set "CHOSEN_MODE=0"
-set /p "CHOSEN_MODE=Select mode [0-17] (Default: 0 - AUTO): "
+set /p "CHOSEN_MODE=Select mode [0-18] (Default: 0 - AUTO): "
 if "%CHOSEN_MODE%"=="" set "CHOSEN_MODE=0"
 
 :START_DIRECT
