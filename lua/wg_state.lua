@@ -52,38 +52,53 @@ function get_flow_key(dis, is_inbound)
 	end
 end
 
--- Looks up current flow state: "TRIED", "ESTABLISHED", or nil
-function flow_get_state(flow_key)
+-- Looks up current flow entry: returns entry table or nil
+function flow_get_entry(flow_key)
 	local entry = FLOW_TABLE[flow_key]
 	if not entry then return nil end
 
 	local now = clock_getfloattime()
-	-- If established, verify not expired (active within 300 seconds)
 	if entry.state == "ESTABLISHED" then
 		if now - (entry.last_seen or now) < 300 then
 			entry.last_seen = now
-			return "ESTABLISHED"
+			return entry
 		else
 			FLOW_TABLE[flow_key] = nil
 			return nil
 		end
 	end
 
-	return entry.state
+	return entry
 end
 
--- Registers initial handshake attempt on a fresh flow key (Attempt 1)
+-- Looks up current flow state: "TRIED", "ESTABLISHED", or nil
+function flow_get_state(flow_key)
+	local entry = flow_get_entry(flow_key)
+	return entry and entry.state or nil
+end
+
+-- Registers or updates handshake attempt on a flow key
 function flow_register_attempt(flow_key, hs_id)
 	flow_cleanup()
 
 	local now = clock_getfloattime()
+	local existing = FLOW_TABLE[flow_key]
+	if existing and existing.state == "TRIED" then
+		existing.attempt = (existing.attempt or 1) + 1
+		existing.last_seen = now
+		existing.last_envelope = now
+		existing.hs_id = hs_id
+		return existing
+	end
+
 	local entry = {
-		flow_key   = flow_key,
-		state      = "TRIED",
-		attempt    = 1,
-		first_seen = now,
-		last_seen  = now,
-		hs_id      = hs_id
+		flow_key      = flow_key,
+		state         = "TRIED",
+		attempt       = 1,
+		first_seen    = now,
+		last_seen     = now,
+		last_envelope = now,
+		hs_id         = hs_id
 	}
 	FLOW_TABLE[flow_key] = entry
 	return entry

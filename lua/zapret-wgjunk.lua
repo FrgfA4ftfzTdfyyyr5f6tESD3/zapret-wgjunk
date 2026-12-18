@@ -60,7 +60,8 @@ function wg_junk(ctx, desync)
 	-- =========================================================================
 	if not desync.outgoing then
 		-- Inbound Type 2: WireGuard Handshake Response (92 bytes: 0x02 0x00 0x00 0x00)
-		if payload_len == 92 and string.byte(dis.payload, 1) == 2 and string.byte(dis.payload, 2) == 0 then
+		if payload_len == 92 and string.byte(dis.payload, 1) == 2 and string.byte(dis.payload, 2) == 0
+			and string.byte(dis.payload, 3) == 0 and string.byte(dis.payload, 4) == 0 then
 			local flow_key = get_flow_key(dis, true)
 			if flow_key then
 				flow_set_established(flow_key)
@@ -133,24 +134,27 @@ function wg_junk(ctx, desync)
 		return VERDICT_PASS
 	end
 
-	-- Case 2: Duplicate handshake on an unestablished, already-tried flow
-	if state == "TRIED" then
-		if ai_brain_on_retry_drop then ai_brain_on_retry_drop("wireguard", flow_key, "duplicate_dead_port") end
-		print(string.format("  [DUPLICATE HANDSHAKE DROPPED] Retried on unestablished flow %s ---> DROPPED", flow_key))
-		print("  Reason: Forcing client (Windscribe/WireGuard) to rotate to a fresh ephemeral port immediately.\n")
+	-- Case 2: Overlapping retry during active envelope (< 3.5s) -> Drop; after cooldown -> Re-run envelope
+	local now = clock_getfloattime()
+	local entry = flow_get_entry and flow_get_entry(flow_key) or nil
+	if state == "TRIED" and entry and (now - (entry.last_envelope or entry.first_seen or 0)) < 3.5 then
+		if ai_brain_on_retry_drop then ai_brain_on_retry_drop("wireguard", flow_key, "cooldown_overlap") end
+		print(string.format("  [RETRY OVERLAP DROPPED] Flow %s (dt=%.2fs < 3.5s) ---> DROPPED\n",
+			flow_key, now - (entry.last_envelope or entry.first_seen or 0)))
 		return VERDICT_DROP
 	end
 
-	-- Case 3: Fresh flow key (Attempt 1 on new ephemeral port)
-	local start_time = clock_getfloattime()
+	-- Case 3: Fresh flow OR retry after cooldown (>= 3.5s)
+	local start_time = now
 	hs_counter = hs_counter + 1
-	flow_register_attempt(flow_key, hs_counter)
+	local updated_entry = flow_register_attempt(flow_key, hs_counter)
 
 	-- Determine target mode via AI Brain (if loaded) or Tier-1 fallback
 	local raw_mode = tostring(desync.arg.mode or "auto"):lower()
+	local exclude_mask = (updated_entry and updated_entry.attempt > 1) and last_profile or nil
 	local selected_key, spec, is_auto, ai_label = nil, nil, false, nil
 	if ai_brain_select_spec then
-		selected_key, spec, is_auto, ai_label = ai_brain_select_spec("wireguard", raw_mode, last_profile, nil, flow_key)
+		selected_key, spec, is_auto, ai_label = ai_brain_select_spec("wireguard", raw_mode, last_profile, exclude_mask, flow_key)
 		if is_auto then last_profile = selected_key end
 	else
 		selected_key = (NUM_TO_PROTO and NUM_TO_PROTO[raw_mode]) or raw_mode
@@ -185,7 +189,7 @@ function wg_junk(ctx, desync)
 
 	local env_opts = ai_brain_get_envelope_opts and ai_brain_get_envelope_opts("wireguard", nil, flow_key) or nil
 	if ai_brain_on_attempt then
-		ai_brain_on_attempt("wireguard", flow_key, selected_key, 1, start_time, env_opts)
+		ai_brain_on_attempt("wireguard", flow_key, selected_key, updated_entry and updated_entry.attempt or 1, start_time, env_opts)
 	end
 
 	local time_str = os.date("%H:%M:%S")

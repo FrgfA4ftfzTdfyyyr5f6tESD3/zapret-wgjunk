@@ -112,9 +112,8 @@ function execute_envelope(ctx, desync, spec, start_time, opts)
 		and tonumber(desync.arg.pace or desync.arg.hs_delay) or math.random(pace_min, pace_max)
 
 	local interval = (jc > 1) and math.floor(total_window / jc) or total_window
-	local trail1_off = tonumber(opts.trail1_ms) or 80
-	local trail2_off = tonumber(opts.trail2_ms) or 220
-	if trail2_off <= trail1_off then trail2_off = trail1_off + 100 end
+	local trail1_off = math.max(110, tonumber(opts.trail1_ms) or 110)
+	local trail2_off = math.max(trail1_off + 130, tonumber(opts.trail2_ms) or 260)
 
 	-- Clean packet template preserving strict 5-tuple & IPv4/IPv6 dissect structure
 	local dummy_template = deepcopy(dis)
